@@ -1,25 +1,33 @@
-﻿using Microsoft.Extensions.Logging;
+﻿using DotNetStandardEssentials.BackgroundHandlers;
+using DotNetStandardEssentials.Notifications;
+using NLog;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 
 namespace DotNetStandardEssentials
 {
     /// <summary>
-    /// Default implementation of <see cref="IBackgroundHandler"/>
+    /// Background handler class to support collection of notifications 
+    /// displayed on UI.
     /// </summary>
-    public class DefaultBackgroundHandler : IBackgroundHandler
+    public class MultipleNotificationBackgroundHandler : IMultipleNotificationBackgroundHandler
     {
+        #region Constants
+        private const string DefaultNotification = "";
+
+        #endregion
+        
         #region Fields
         private readonly IMessenger _messenger;
         private readonly ILogger _logger;
-        private readonly INotificationHandler _notificationHandler;
-        private List<GeneralMessage> _notifications => _notificationHandler.Notifications;
+        private readonly IMultipleNotificationsHandler _notificationHandler;
+        private IEnumerable<GeneralMessage> _notifications => _notificationHandler.Notifications;
         private Dictionary<string, DateTime> _errorTimestamps = new Dictionary<string, DateTime>();
-        private const long TICKS_PER_MILLISECOND = 10000;
-        private const long TICKS_PER_SECOND = (long)10e6;
-        private const double DEFAULT_CONTROLLED_NOTIFY_DELAY = 10.0;
+        private static readonly TimeSpan DefaultControlledNotifyDelay = TimeSpan.FromSeconds(10.0);
+
         #endregion
 
         #region Properties
@@ -36,12 +44,12 @@ namespace DotNetStandardEssentials
         /// <summary>
         /// Property stating if this instance has any notifications
         /// </summary>
-        public bool HasNotifications => _notifications.Count > 0;
+        public bool HasNotifications => _notifications.Any();
 
         /// <summary>
         /// Currently displayed notification
         /// </summary>
-        public GeneralMessage CurrentNotification { get; private set; } = new GeneralMessage(string.Empty);
+        public string CurrentNotification { get; private set; } = DefaultNotification;
 
         /// <summary>
         /// Current Notification index
@@ -63,24 +71,28 @@ namespace DotNetStandardEssentials
         /// <summary>
         /// Number of Notifications in instance/>
         /// </summary>
-        public int NotificationCount => _notifications.Count;
+        public int NotificationCount => _notifications.Count();
 
         #endregion
 
+        #region Services
+        public ILogger Logger => _logger;
+
+        public List<GeneralMessage> Notifications => throw new NotImplementedException();
+        #endregion
         #region Constructors
         /// <summary>
         /// Default constructor
         /// </summary>
         /// <param name="messenger">Instance of IMessenger</param>
         /// <param name="notificationHandler">Instance of INotificationHandler</param>
-        /// <param name="factory">Instance Serilog ILoggerFactory</param>
-        public DefaultBackgroundHandler(IMessenger messenger
-            , INotificationHandler notificationHandler
-            , ILoggerFactory factory)
+        public MultipleNotificationBackgroundHandler(IMessenger messenger
+            , IMultipleNotificationsHandler notificationHandler
+            , ILogger logger)
         {
             _messenger = messenger;
             _notificationHandler = notificationHandler;
-            _logger = factory.CreateLogger("test");
+            _logger = logger;
         }
         #endregion
 
@@ -117,41 +129,57 @@ namespace DotNetStandardEssentials
             _messenger.Unregister(recipient);
         }
 
-        public void Log(GeneralMessage log)
+        public void Trace(string message)
         {
-            var logLevel = (LogLevel)log.MessageType;
-            _logger.Log(logLevel, log.Message);
+            _logger.Trace(message);
         }
 
-        public void Log(string message, GeneralMessageType logType = GeneralMessageType.Info)
+        public void Debug(string message)
         {
-            _logger.Log((LogLevel)logType, message);
+            _logger.Debug(message);
+        }
+
+        public void Info(string message)
+        {
+            _logger.Info(message);
+        }
+
+
+        public void Warn(string message)
+        {
+            _logger.Warn(message);
+        }
+
+        public void Error(string message)
+        {
+            _logger.Error(message);
+        }
+
+        public void Error(Exception? exception, string? message = null)
+        {
+            _logger.Error(exception, message);
         }
 
 
         #endregion
 
         #region NotificationHandler Methods
-        public void Notify(string message
-            , GeneralMessageType logType = GeneralMessageType.Warning
-            , bool saveToLog = true)
+        public void Notify(string message)
         {
-            GeneralMessage logMessage = new GeneralMessage(message, logType);
+            GeneralMessage logMessage = new GeneralMessage(message, GeneralMessageType.Info);
             Notify(logMessage);
         }
 
 
 
-        public void Notify(Exception exception
-            , GeneralMessageType logType = GeneralMessageType.Error
-            , bool saveToLog = true)
+        public void Notify(Exception exception)
         {
             string message = exception.Message;
-            Notify(message, logType);
+            Notify(message);
         }
 
 
-        public void Notify(GeneralMessage logMessage, bool saveToLog = true)
+        public void Notify(GeneralMessage logMessage)
         {
             try
             {
@@ -169,47 +197,41 @@ namespace DotNetStandardEssentials
                 }
 
                 _messenger.Send(new NotifyMessage(logMessage));
-
-                if (saveToLog)
-                {
-                    Log(logMessage);
-                }
-
                 ProcessNotification();
             }
             catch(Exception ex)
             {
-
+                Error(ex);
             }
             
         }
 
-        public void ControlledNotify(string message, GeneralMessageType messageType, double delaySeconds = DEFAULT_CONTROLLED_NOTIFY_DELAY, bool saveToLog = true)
+        public void ControlledNotify(string message
+            , GeneralMessageType messageType
+            , TimeSpan? notifyDelay = null)
         {
-            var now = DateTime.Now;
-            TimeSpan delayTimespan = new TimeSpan(ticks: (long)(delaySeconds * TICKS_PER_SECOND));
+            DateTime now = DateTime.Now;
+            TimeSpan delayTimespan = notifyDelay ?? DefaultControlledNotifyDelay;
             if (_errorTimestamps.TryGetValue(message, out DateTime previousMessageTime))
             {
                 if (now - previousMessageTime > delayTimespan)
                 {
-                    Notify(message, messageType, saveToLog);
+                    Notify(message);
                     _errorTimestamps[message] = now;
                 }
             }
             else
             {
+#if NETSTANDARD2_0
+#else
                 _errorTimestamps.TryAdd(message, now);
-                Notify(message, messageType, saveToLog);
+#endif
+                Notify(message);
             }
         }
 
-        public void NotifyRange(IEnumerable<GeneralMessage> messages, bool saveToLog = true)
+        public void NotifyRange(IEnumerable<GeneralMessage> messages)
         {
-            if (messages == null)
-            {
-                return;
-            }
-
             foreach (GeneralMessage msg in messages)
             {
                 Notify(msg);
@@ -218,11 +240,12 @@ namespace DotNetStandardEssentials
 
         private void ProcessNotification()
         {
-            if (_notifications.Count == 1)
+            if (_notifications.Count() == 1)
             {
                 NotificationIndex = 0;
                 UpdateNotification();
             }
+
             _messenger.Send(new UpdateViewMessage());
         }
 
@@ -240,7 +263,7 @@ namespace DotNetStandardEssentials
             else
             {
                 NotificationIndex = -1;
-                CurrentNotification = new GeneralMessage(string.Empty);
+                CurrentNotification = DefaultNotification;
             }
         }
 
@@ -248,13 +271,13 @@ namespace DotNetStandardEssentials
         {
             int oldIndex = NotificationIndex;
             _notificationHandler.DismissNotification(NotificationIndex);
-            if (_notifications.Count == 0)
+            if (!_notifications.Any())
             {
                 NotificationIndex = 0;
             }
             else if (oldIndex >= NotificationCount)
             {
-                NotificationIndex = _notifications.Count - 1;
+                NotificationIndex = _notifications.Count() - 1;
             }
             else
             {
@@ -274,7 +297,7 @@ namespace DotNetStandardEssentials
 
         public string GetCurrentMessage(int index)
         {
-            return _notificationHandler.Notifications[index].ToString();
+            return _notificationHandler.Notifications[index].Message;
         }
 
         public Task ShowNextMessage()
@@ -325,7 +348,7 @@ namespace DotNetStandardEssentials
             _notificationHandler.IgnoreTopic(topic);
         }
 
-        public async Task DismissMessage(int index)
+        public async Task DismissMessageAsync(int index)
         {
             NotificationIndex = index;
 
@@ -335,6 +358,41 @@ namespace DotNetStandardEssentials
         public void SetApplicationStatus(string statusMessage)
         {
             SendMessage(new ApplicationStatusMessage(statusMessage));
+        }
+
+        public string ShowNotification(int index)
+        {
+            return _notificationHandler.ShowNotification(index);
+        }
+
+        public void AddNotification(string message)
+        {
+            _notificationHandler.AddNotification(message);
+        }
+
+        public void AddNotification(GeneralMessage logMessage)
+        {
+            _notificationHandler?.AddNotification(logMessage);
+        }
+
+        public void DismissNotification(int index)
+        {
+            _notificationHandler?.DismissNotification(index);
+        }
+
+        public void IgnoreMessage(string message)
+        {
+            _notificationHandler?.IgnoreMessage(message);
+        }
+
+        public void IgnoreTopic(string topic)
+        {
+            _notificationHandler?.IgnoreTopic(topic);
+        }
+
+        public void Clear()
+        {
+            _notificationHandler.Clear();
         }
         #endregion
 

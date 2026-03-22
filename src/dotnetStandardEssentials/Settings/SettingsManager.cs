@@ -101,12 +101,19 @@ namespace DotNetStandardEssentials
         private async Task<ApplicationSettings?> GetSettingsAsync(string fullPath)
         {
             ApplicationSettings? settings;
+            string jsonString;
 
+            // Check if platform is WPF
             if (Platform == ApplicationPlatform.WPF)
             {
                 string filePath = new FileInfo(fullPath).FullName;
+
                 //Read file into string
-                string jsonString = await File.ReadAllTextAsync(filePath).ConfigureAwait(false);
+#if NETSTANDARD2_0
+                jsonString = File.ReadAllText(filePath);
+#else
+                jsonString = await File.ReadAllTextAsync(filePath).ConfigureAwait(false);
+#endif
 
                 //Create ApplicationSettings
                 settings = JsonConvert.DeserializeObject<ApplicationSettings>(jsonString);
@@ -114,19 +121,20 @@ namespace DotNetStandardEssentials
             }
 
             //Platform is  Mobile
-            else
+#if NETSTANDARD2_0
+            jsonString = File.ReadAllText(fullPath);
+#else
+            jsonString = await File.ReadAllTextAsync(fullPath).ConfigureAwait(false);
+#endif
+            try
             {
-                string jsonString = await File.ReadAllTextAsync(fullPath).ConfigureAwait(false);
-                try
-                {
-                    //Create ApplicationSettings
-                    settings = JsonConvert.DeserializeObject<ApplicationSettings>(jsonString);
-                    return settings;
-                }
-                catch (Exception)
-                {
-                    return new ApplicationSettings(null, ConfigFileDirectory, ConfigurationType.LocalJSON);
-                }
+                //Create ApplicationSettings
+                settings = JsonConvert.DeserializeObject<ApplicationSettings>(jsonString);
+                return settings;
+            }
+            catch (Exception)
+            {
+                return new ApplicationSettings(null, ConfigFileDirectory, ConfigurationType.LocalJSON);
             }
         }
 
@@ -205,7 +213,7 @@ namespace DotNetStandardEssentials
 
             if (!files.Any(configFile.Contains))
             {
-                _backgroundHandler.Notify($"Config File {ConfigFile} not found", GeneralMessageType.Warning);
+                _backgroundHandler.Notify($"Config File {ConfigFile} not found");
                 ConfigFile = DEFAULT_CONFIG_FILE;
             }
         }
@@ -277,7 +285,7 @@ namespace DotNetStandardEssentials
             }
         }
 
-        #endregion
+#endregion
 
         public List<string> FindLoadableConfigFiles()
         {

@@ -46,8 +46,8 @@ namespace DotNetStandardEssentials
             {
                 throw new ArgumentException("file path is not a json file");
             }
-            _backgroundHandler.Log($"**************************");
-            _backgroundHandler.Log($"{_configFullPath} config file loaded");
+            _backgroundHandler.Info($"**************************");
+            _backgroundHandler.Info($"{_configFullPath} config file loaded");
             return await LoadFromJsonAsync(_configFullPath).ConfigureAwait(false);
         }
 
@@ -96,7 +96,11 @@ namespace DotNetStandardEssentials
         {
             try
             {
+#if NETSTANDARD2_0
+                string jsonString = File.ReadAllText(fullPath);
+#else
                 string jsonString = await File.ReadAllTextAsync(fullPath).ConfigureAwait(false);
+#endif
                 T? deserializedObject = JsonConvert.DeserializeObject<T>(jsonString);
 
                 if (deserializedObject is null)
@@ -110,9 +114,8 @@ namespace DotNetStandardEssentials
             }
             catch (Exception ex)
             {
-                //CreateDefaultConfiguration();
                 string errorString = $"Load configuration from json error: {ex.Message}";
-                _backgroundHandler.Notify(errorString, GeneralMessageType.Error);
+                _backgroundHandler.Notify(errorString);
                 return new Result<T>(new Exception(errorString));
             }
         }
@@ -143,6 +146,8 @@ namespace DotNetStandardEssentials
                 return new Result(ex);
             }
         }
-        #endregion
+
+#endregion
+
     }
 }

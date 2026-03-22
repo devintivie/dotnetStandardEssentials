@@ -1,13 +1,15 @@
-﻿using System;
+﻿using DotNetStandardEssentials.Notifications;
+using System;
 using System.Collections.Generic;
 using System.Text;
 
 namespace DotNetStandardEssentials
 {
-    public class DefaultNotificationService : INotificationHandler
+    public class DefaultNotificationService : IMultipleNotificationsHandler
     {
         #region Fields
         IMessenger _messenger;
+
         #endregion
 
         #region Properties
@@ -25,6 +27,7 @@ namespace DotNetStandardEssentials
         /// List of topics that will be ignored if they come up at all, usually provided in config file
         /// </summary>
         public List<string> IgnoredTopics { get; set; } = new List<string>();
+
         #endregion
 
         #region Constructors
@@ -54,10 +57,25 @@ namespace DotNetStandardEssentials
         /// </summary>
         /// <param name="message"></param>
         /// <param name="logType"></param>
-        public void AddNotification(string message, GeneralMessageType logType = GeneralMessageType.Info)
+        public void AddNotification(string message)
         {
-            var logMessage = new GeneralMessage(message, logType);
+            GeneralMessage logMessage = new GeneralMessage(message, GeneralMessageType.Info);
             AddNotification(logMessage);
+        }
+
+        public void Notify(string message)
+        {
+            AddNotification(message);
+        }
+
+        public void Notify(Exception exception)
+        {
+            AddNotification(exception.Message);
+        }
+
+        public void Notify(GeneralMessage generalMessage)
+        {
+            AddNotification(generalMessage);
         }
 
         /// <summary>
@@ -103,15 +121,14 @@ namespace DotNetStandardEssentials
         /// </summary>
         /// <param name="index">Index of the notification</param>
         /// <returns></returns>
-        public GeneralMessage ShowNotification(int index)
+        public string ShowNotification(int index)
         {
-            //CurrentIndex = index;
             if (Notifications.Count != 0 && Notifications.Count > index)
             {
-                return Notifications[index];
+                return Notifications[index].Message;
             }
 
-            return new GeneralMessage(string.Empty);
+            return "";
 
         }
 
